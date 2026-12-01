@@ -3,6 +3,8 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { ROUTES, SITE } from '../../data/site';
 import { US_STATES } from '../../data/states';
+// With Medusa connected, orders are created in Medusa and paid by invoice until a card provider is added there.
+const medusa = Boolean(import.meta.env.PUBLIC_MEDUSA_BACKEND_URL && import.meta.env.PUBLIC_MEDUSA_PUBLISHABLE_KEY);
 const legend = "font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; text-transform: uppercase; margin-bottom: 8px";
 const fs = 'gap: 16px; border: 0; padding: 0; margin: 0';
 const radio = 'padding: 14px 16px; border: 1.5px solid #8A919A; border-radius: 4px';
@@ -44,7 +46,16 @@ const radio = 'padding: 14px 16px; border: 1.5px solid #8A919A; border-radius: 4
           PAYMENT: these card inputs have no name attribute, so they are never stored or sent anywhere.
           Before taking real orders, replace this fieldset with the payment provider's hosted fields
           (Medusa payment session / Stripe Payment Element) so card data never touches this site.
+          With Medusa connected the card fields are not shown: orders are paid by invoice until a card
+          provider (Stripe / PayPal) is enabled in the backend.
         -->
+        {medusa ? (
+        <fieldset class="stack" style={fs}>
+          <legend class="h4" style={legend}>4. Payment</legend>
+          <p class="body" style="margin: 0">Pay by invoice. We confirm your order and the carrier rate by email, then send a secure payment link. Nothing is charged now.</p>
+          <p class="t-sm muted" style="margin: 0">By placing your order you agree to our <a class="link" href={ROUTES.terms}>Terms and Conditions</a> and <a class="link" href={ROUTES.returns}>Return and Refund Policy</a>.</p>
+        </fieldset>
+        ) : (
         <fieldset class="stack" style={fs}>
           <legend class="h4" style={legend}>4. Payment</legend>
           <div class="field"><label class="label" for="co-card">Card number</label><input id="co-card" class="input" inputmode="numeric" autocomplete="cc-number" placeholder="1234 1234 1234 1234" /></div>
@@ -55,6 +66,7 @@ const radio = 'padding: 14px 16px; border: 1.5px solid #8A919A; border-radius: 4
           <label class="check"><input type="checkbox" checked />Billing address is the same as shipping</label>
           <p class="t-sm muted" style="margin: 0">Card details are encrypted. By placing your order you agree to our <a class="link" href={ROUTES.terms}>Terms and Conditions</a> and <a class="link" href={ROUTES.returns}>Return and Refund Policy</a>.</p>
         </fieldset>
+        )}
         <div class="alert alert-err" role="alert" data-checkout-error hidden></div>
         <button class="btn btn-primary btn-block" type="submit" data-place-order>Place order · <span data-co-total>$0.00</span></button>
       </form>
@@ -65,7 +77,7 @@ const radio = 'padding: 14px 16px; border: 1.5px solid #8A919A; border-radius: 4
         <p class="body muted" style="margin: 0" data-co-empty hidden>Your cart is empty. <a class="link" href={ROUTES.shop}>Continue shopping</a></p>
         <div class="row" style="justify-content: space-between; border-top: 1px solid #DDE0E4; padding-top: 14px"><span class="muted">Subtotal</span><span class="num" data-co-subtotal>$0.00</span></div>
         <div class="row" style="justify-content: space-between"><span class="muted">Shipping</span><span data-co-ship>Calculated by carrier</span></div>
-        <div class="row" style="justify-content: space-between"><span class="muted">Tax</span><span>Calculated at payment</span></div>
+        <div class="row" style="justify-content: space-between"><span class="muted">Tax</span><span>{medusa ? 'California orders: 8.75%' : 'Calculated at payment'}</span></div>
         <div class="row" style="justify-content: space-between; border-top: 2px solid #16181B; padding-top: 14px"><span style="font-weight: 700">Total (USD)</span><span class="price" data-co-total>$0.00</span></div>
         <p class="t-sm muted" style="margin: 0">Questions? Call <a class="link" href={SITE.phoneHref}>{SITE.phone}</a></p>
       </aside>
@@ -74,7 +86,8 @@ const radio = 'padding: 14px 16px; border: 1.5px solid #8A919A; border-radius: 4
 </BaseLayout>
 
 <script>
-  import { clearCart, detailed, money, nextOrderId, saveOrder, type Order } from '../../scripts/cart';
+  import { clearCart, detailed, getCart, money, nextOrderId, saveOrder, type Order } from '../../scripts/cart';
+  import { MedusaError, medusaEnabled, placeOrder } from '../../scripts/medusa';
   import { esc } from '../../scripts/ui';
   import { ROUTES } from '../../data/site';
 
@@ -139,6 +152,45 @@ const radio = 'padding: 14px 16px; border: 1.5px solid #8A919A; border-radius: 4
     ].join('\n');
 
     placeBtn.disabled = true;
+    if (medusaEnabled) {
+      try {
+        const placed = await placeOrder({
+          lines: getCart(),
+          email: val('email'),
+          delivery: delivery(),
+          marketing: Boolean(fd.get('marketing')),
+          address: {
+            first_name: val('first_name'),
+            last_name: val('last_name'),
+            company: val('company'),
+            address_1: val('address_1'),
+            address_2: val('address_2'),
+            city: val('city'),
+            state: val('state'),
+            postal_code: val('postal_code'),
+            phone: val('phone'),
+          },
+        });
+        const c = (n: number) => Math.round(Number(n ?? 0) * 100);
+        saveOrder({
+          ...order,
+          id: `HC${placed.display_id}`,
+          date: placed.created_at ?? order.date,
+          subtotal: c(placed.item_subtotal ?? subtotal / 100),
+          shipping: c(placed.shipping_total),
+          tax: c(placed.tax_total),
+          total: c(placed.total),
+        });
+        clearCart();
+        location.href = `${ROUTES.orderConfirmed}?order=${encodeURIComponent(`HC${placed.display_id}`)}`;
+      } catch (e2) {
+        const why = e2 instanceof MedusaError && e2.status < 500 ? ` (${e2.message})` : '';
+        err.textContent = `Sorry, we couldn’t place your order${why}. Please try again, or call (833) 236-0699.`;
+        err.hidden = false;
+        placeBtn.disabled = false;
+      }
+      return;
+    }
     try {
       if (ENDPOINT) {
         fd.append('_form', 'Order');

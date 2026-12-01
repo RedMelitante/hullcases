@@ -1,7 +1,7 @@
 ---
 // AuthTabs: sign in / create account (design/source/Account.dc.html)
-// Accounts need the commerce backend (Medusa customer auth). Until it is connected, both forms lead to the order list
-// for orders placed in this browser.
+// With Medusa connected, sign in / create account use Medusa customer auth (src/scripts/medusa.ts). Without it, both
+// forms lead to the order list for orders placed in this browser.
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { ROUTES } from '../../data/site';
 ---
@@ -15,19 +15,20 @@ import { ROUTES } from '../../data/site';
           <button type="button" class="btn btn-sm btn-secondary" role="tab" id="tab-in" aria-selected="true" aria-controls="panel-in" data-tab="in">Sign in</button>
           <button type="button" class="btn btn-sm btn-ghost" role="tab" id="tab-reg" aria-selected="false" aria-controls="panel-reg" tabindex="-1" data-tab="reg">Create account</button>
         </div>
+        <div class="alert alert-err" role="alert" data-auth-error hidden></div>
         <form class="stack" style="gap: 16px" id="panel-in" role="tabpanel" aria-labelledby="tab-in" action={ROUTES.accountOrders} method="get" data-panel="in">
-          <div class="field"><label class="label" for="si-email">Email address</label><input id="si-email" class="input" type="email" autocomplete="email" required /></div>
-          <div class="field"><label class="label" for="si-pass">Password</label><input id="si-pass" class="input" type="password" autocomplete="current-password" required /></div>
+          <div class="field"><label class="label" for="si-email">Email address</label><input id="si-email" name="email" class="input" type="email" autocomplete="email" required /></div>
+          <div class="field"><label class="label" for="si-pass">Password</label><input id="si-pass" name="password" class="input" type="password" autocomplete="current-password" required /></div>
           <a class="link" href={ROUTES.contact} style="font-size: 15px; align-self: flex-start">Forgot your password?</a>
           <button class="btn btn-primary btn-block" type="submit">Sign in</button>
         </form>
         <form class="stack" style="gap: 16px" id="panel-reg" role="tabpanel" aria-labelledby="tab-reg" action={ROUTES.accountOrders} method="get" data-panel="reg" hidden>
           <div class="g2" style="gap: 16px">
-            <div class="field"><label class="label" for="rg-first">First name</label><input id="rg-first" class="input" autocomplete="given-name" required /></div>
-            <div class="field"><label class="label" for="rg-last">Last name</label><input id="rg-last" class="input" autocomplete="family-name" required /></div>
+            <div class="field"><label class="label" for="rg-first">First name</label><input id="rg-first" name="first_name" class="input" autocomplete="given-name" required /></div>
+            <div class="field"><label class="label" for="rg-last">Last name</label><input id="rg-last" name="last_name" class="input" autocomplete="family-name" required /></div>
           </div>
-          <div class="field"><label class="label" for="rg-email">Email address</label><input id="rg-email" class="input" type="email" autocomplete="email" required /></div>
-          <div class="field"><label class="label" for="rg-pass">Password</label><input id="rg-pass" class="input" type="password" autocomplete="new-password" minlength="8" required /></div>
+          <div class="field"><label class="label" for="rg-email">Email address</label><input id="rg-email" name="email" class="input" type="email" autocomplete="email" required /></div>
+          <div class="field"><label class="label" for="rg-pass">Password</label><input id="rg-pass" name="password" class="input" type="password" autocomplete="new-password" minlength="8" required /></div>
           <label class="check"><input type="checkbox" />Email me restock alerts and new cases</label>
           <button class="btn btn-primary btn-block" type="submit">Create account</button>
           <p class="t-sm muted" style="margin: 0">By creating an account you agree to our <a class="link" href={ROUTES.terms}>Terms and Conditions</a> and <a class="link" href={ROUTES.privacy}>Privacy Policy</a>.</p>
@@ -48,7 +49,39 @@ import { ROUTES } from '../../data/site';
 </BaseLayout>
 
 <script>
+  import { MedusaError, medusaEnabled, register, signIn, signedIn } from '../../scripts/medusa';
+  import { ROUTES } from '../../data/site';
+
   const root = document.querySelector<HTMLElement>('[data-auth]');
+  if (root && medusaEnabled) {
+    if (signedIn()) location.replace(ROUTES.accountOrders);
+    const err = root.querySelector<HTMLElement>('[data-auth-error]')!;
+    const handle = (form: HTMLFormElement, run: (fd: FormData) => Promise<void>) =>
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        err.hidden = true;
+        const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+        btn.disabled = true;
+        try {
+          await run(new FormData(form));
+          location.href = ROUTES.accountOrders;
+        } catch (e2) {
+          const m = e2 instanceof MedusaError ? e2.message : '';
+          err.textContent = /invalid|unauthor/i.test(m)
+            ? 'That email and password don’t match. Please try again.'
+            : /exist/i.test(m)
+              ? 'An account with this email already exists. Please sign in.'
+              : 'Sorry, something went wrong. Please try again.';
+          err.hidden = false;
+          btn.disabled = false;
+        }
+      });
+    const v = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
+    handle(root.querySelector<HTMLFormElement>('[data-panel="in"]')!, (fd) => signIn(v(fd, 'email'), String(fd.get('password') ?? '')));
+    handle(root.querySelector<HTMLFormElement>('[data-panel="reg"]')!, (fd) =>
+      register({ first_name: v(fd, 'first_name'), last_name: v(fd, 'last_name'), email: v(fd, 'email'), password: String(fd.get('password') ?? '') }),
+    );
+  }
   if (root) {
     const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tab]')];
     const select = (key: string, focus = false) =>
