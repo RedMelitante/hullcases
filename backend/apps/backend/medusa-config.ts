@@ -1,6 +1,15 @@
+import { createHash } from "node:crypto"
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
+
+// JWT_SECRET / COOKIE_SECRET: set your own in Railway to override. When unset, each is derived from DATABASE_URL
+// (which carries Railway's randomly generated Postgres password), so a fresh deploy is never left on Medusa's
+// "supersecret" default. Changing either one signs everyone out.
+const derivedSecret = (label: string) =>
+  process.env.DATABASE_URL
+    ? createHash("sha256").update(`hullcases:${label}:${process.env.DATABASE_URL}`).digest("hex")
+    : undefined
 
 // Stripe is enabled when STRIPE_API_KEY is set, Braintree when the three
 // BRAINTREE_* keys are, PayPal when PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are. Without them the store runs on Medusa's system
@@ -54,8 +63,8 @@ module.exports = defineConfig({
       storeCors: process.env.STORE_CORS!,
       adminCors: process.env.ADMIN_CORS!,
       authCors: process.env.AUTH_CORS!,
-      jwtSecret: process.env.JWT_SECRET,
-      cookieSecret: process.env.COOKIE_SECRET,
+      jwtSecret: process.env.JWT_SECRET || derivedSecret("jwt"),
+      cookieSecret: process.env.COOKIE_SECRET || derivedSecret("cookie"),
     },
   },
   modules: [
