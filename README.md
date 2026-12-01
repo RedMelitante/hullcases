@@ -107,7 +107,8 @@ npx medusa user -e you@hullcases.com -p <password>     # admin login
 npx medusa develop                                      # API http://localhost:9000, admin http://localhost:9000/app
 ```
 
-Then set the two `PUBLIC_MEDUSA_*` values in the site's `.env` and run `npm run dev`.
+Then set `PUBLIC_MEDUSA_BACKEND_URL=http://localhost:9000` in the site's `.env` (the publishable key is read from the
+backend) and run `npm run dev`.
 
 ## Deploying (Railway)
 
@@ -118,11 +119,14 @@ Railway project **hullcases**: four services, Postgres, Redis, `backend` and `st
 | backend | `backend` | `cd apps/backend && npx medusa build` | `cd apps/backend/.medusa/server && npx medusa db:migrate && npx medusa exec ./src/scripts/enable-stripe.js` | `cd apps/backend/.medusa/server && npx medusa start` |
 | storefront | `/` | `npm run build` | none | `npm start` (`serve` with `public/serve.json`: the same 301s as `public/_redirects`) |
 
-Backend variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `REDIS_URL=${{Redis.REDIS_URL}}`, `JWT_SECRET`,
-`COOKIE_SECRET`, `STORE_CORS` (storefront URL), `ADMIN_CORS` (backend URL), `AUTH_CORS` (both), `NODE_ENV=production`,
-`STOREFRONT_URL`, `MEDUSA_BACKEND_URL`; optional `RESEND_API_KEY`, `EMAIL_FROM`, `ORDER_ALERT_EMAIL`, and Stripe /
-PayPal keys (`backend/apps/backend/.env.template`). Storefront variables: `PUBLIC_MEDUSA_BACKEND_URL`,
-`PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NODE_VERSION=22`. The site is static, so redeploy the storefront after changing its
-variables.
+Backend variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `REDIS_URL=${{Redis.REDIS_URL}}`, `NODE_ENV=production`,
+`STORE_CORS` (storefront URL), `ADMIN_CORS` (backend URL), `AUTH_CORS` (both), `STOREFRONT_URL`, `MEDUSA_BACKEND_URL`;
+optional `JWT_SECRET` / `COOKIE_SECRET` (derived from `DATABASE_URL` when unset), `MEDUSA_ADMIN_EMAIL` +
+`MEDUSA_ADMIN_PASSWORD` (creates the admin login on deploy), `RESEND_API_KEY`, `EMAIL_FROM`, `ORDER_ALERT_EMAIL`, and
+Stripe / PayPal keys (`backend/apps/backend/.env.template`).
+
+Storefront variables: `PUBLIC_MEDUSA_BACKEND_URL` only. The build reads the publishable key from the backend's
+`/public/storefront-config` (set `PUBLIC_MEDUSA_PUBLISHABLE_KEY` to override). The site is static, so redeploy the
+storefront after changing products, prices or variables.
 
 Cloudflare (`wrangler.jsonc`) still works for the standalone site: `backend/` isn't part of the Astro build.
