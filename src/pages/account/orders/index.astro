@@ -12,7 +12,7 @@ import { ROUTES } from '../../../data/site';
         <a href={ROUTES.accountOrders} class="mlink" style="font-size: 20px; color: #B4470E" aria-current="page">Orders</a>
         <a href={ROUTES.checkout} class="mlink" style="font-size: 20px">Addresses</a>
         <a href={ROUTES.account} class="mlink" style="font-size: 20px">Profile</a>
-        <a href={ROUTES.account} class="mlink" style="font-size: 20px">Sign out</a>
+        <a href={ROUTES.account} class="mlink" style="font-size: 20px" data-sign-out>Sign out</a>
       </nav>
       <div class="stack" style="gap: 24px">
         <h1 class="h1">My orders</h1>
@@ -36,10 +36,35 @@ import { ROUTES } from '../../../data/site';
 <script>
   import { getOrders, money } from '../../../scripts/cart';
   import { ROUTES } from '../../../data/site';
+  import { customerOrders, medusaEnabled, signOut, signedIn } from '../../../scripts/medusa';
+  import { esc } from '../../../scripts/ui';
+
+  document.querySelector('[data-sign-out]')?.addEventListener('click', () => signOut());
 
   const orders = getOrders();
   const tbody = document.querySelector<HTMLElement>('[data-orders]');
-  if (tbody && orders.length) {
+  const status = (s: string) =>
+    s === 'canceled'
+      ? '<span class="badge badge-low"><span class="dot"></span>Canceled</span>'
+      : /shipped|delivered/.test(s)
+        ? `<span class="badge badge-stock"><span class="dot"></span>${s.includes('delivered') ? 'Delivered' : 'Shipped'}</span>`
+        : '<span class="badge badge-low"><span class="dot"></span>Processing</span>';
+  if (tbody && medusaEnabled && !signedIn()) {
+    location.replace(ROUTES.account);
+  } else if (tbody && medusaEnabled) {
+    customerOrders()
+      .then((list) => {
+        if (!list.length) return;
+        tbody.innerHTML = list
+          .map(
+            (o) => `<tr><td style="font-weight: 600">#HC${o.display_id}</td><td>${new Date(o.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>${status(o.status === 'canceled' ? 'canceled' : o.fulfillment_status)}</td><td class="num" style="text-align: right">${money(Math.round(o.total * 100))}</td><td class="t-sm muted" style="text-align: right">${esc(o.items.map((i) => `${i.quantity} × ${i.variant_sku ?? i.title}`).join(', '))}</td></tr>`,
+          )
+          .join('');
+      })
+      .catch(() => {
+        if (!signedIn()) location.replace(ROUTES.account);
+      });
+  } else if (tbody && orders.length) {
     tbody.innerHTML = orders
       .map(
         (o) => `<tr><td style="font-weight: 600">#${o.id}</td><td>${new Date(o.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td><td><span class="badge badge-low"><span class="dot"></span>Processing</span></td><td class="num" style="text-align: right">${money(o.subtotal)}</td><td style="text-align: right"><a class="link" href="${ROUTES.orderConfirmed}?order=${encodeURIComponent(o.id)}">View</a></td></tr>`,

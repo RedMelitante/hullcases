@@ -1,0 +1,128 @@
+{
+  "trailingSlash": true,
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/privacy",
+      "destination": "/privacy-policy/",
+      "type": 301
+    },
+    {
+      "source": "/privacy/",
+      "destination": "/privacy-policy/",
+      "type": 301
+    },
+    {
+      "source": "/terms",
+      "destination": "/terms-and-conditions/",
+      "type": 301
+    },
+    {
+      "source": "/terms/",
+      "destination": "/terms-and-conditions/",
+      "type": 301
+    },
+    {
+      "source": "/product/d5524-2",
+      "destination": "/product/d5524/",
+      "type": 301
+    },
+    {
+      "source": "/product/d5524-2/",
+      "destination": "/product/d5524/",
+      "type": 301
+    },
+    {
+      "source": "/product/d6125-2",
+      "destination": "/product/d6125/",
+      "type": 301
+    },
+    {
+      "source": "/product/d6125-2/",
+      "destination": "/product/d6125/",
+      "type": 301
+    },
+    {
+      "source": "/product/d6530-2",
+      "destination": "/product/d6530/",
+      "type": 301
+    },
+    {
+      "source": "/product/d6530-2/",
+      "destination": "/product/d6530/",
+      "type": 301
+    },
+    {
+      "source": "/us/store",
+      "destination": "/shop/",
+      "type": 301
+    },
+    {
+      "source": "/us/store/",
+      "destination": "/shop/",
+      "type": 301
+    },
+    {
+      "source": "/us/cart",
+      "destination": "/cart/",
+      "type": 301
+    },
+    {
+      "source": "/us/cart/",
+      "destination": "/cart/",
+      "type": 301
+    },
+    {
+      "source": "/us/checkout",
+      "destination": "/checkout/",
+      "type": 301
+    },
+    {
+      "source": "/us/checkout/",
+      "destination": "/checkout/",
+      "type": 301
+    },
+    {
+      "source": "/us/account/orders",
+      "destination": "/account/orders/",
+      "type": 301
+    },
+    {
+      "source": "/us/account/orders/",
+      "destination": "/account/orders/",
+      "type": 301
+    },
+    {
+      "source": "/us/account",
+      "destination": "/account/",
+      "type": 301
+    },
+    {
+      "source": "/us/account/",
+      "destination": "/account/",
+      "type": 301
+    },
+    {
+      "source": "/us",
+      "destination": "/",
+      "type": 301
+    },
+    {
+      "source": "/us/",
+      "destination": "/",
+      "type": 301
+    }
+  ],
+  "headers": [
+    {
+      "source": "/_astro/**",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ],
+  "directoryListing": false
+}

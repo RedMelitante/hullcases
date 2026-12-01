@@ -13,6 +13,11 @@ import { ROUTES, SITE } from '../../../data/site';
     <div class="stack" style="gap: 14px; margin-top: 40px; padding: 28px; border: 1px solid #DDE0E4; border-radius: 8px" data-order-box hidden>
       <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px"><h2 class="h3" data-order-id></h2><span class="muted" data-order-date></span></div>
       <div class="stack" style="gap: 14px" data-order-lines></div>
+      <div class="stack" style="gap: 8px; border-top: 1px solid #DDE0E4; padding-top: 14px" data-order-extra hidden>
+        <div class="row" style="justify-content: space-between"><span class="muted">Subtotal</span><span class="num" data-order-subtotal></span></div>
+        <div class="row" style="justify-content: space-between"><span class="muted">Shipping</span><span data-order-shipping></span></div>
+        <div class="row" style="justify-content: space-between"><span class="muted">Tax</span><span class="num" data-order-tax></span></div>
+      </div>
       <div class="row" style="justify-content: space-between; border-top: 2px solid #16181B; padding-top: 14px"><span style="font-weight: 700">Total (USD)</span><span class="price" data-order-total></span></div>
     </div>
     <div class="row" style="gap: 12px; flex-wrap: wrap; margin-top: 32px">
@@ -41,6 +46,13 @@ import { ROUTES, SITE } from '../../../data/site';
         (l) => `<div class="row" style="gap: 14px"><img src="${BY_MODEL[l.m].img}" alt="" width="64" height="64" style="width: 64px; height: 64px; object-fit: contain; padding: 4px; box-sizing: border-box; border: 1px solid #DDE0E4; border-radius: 4px"><a href="${productUrl(l.m)}" style="flex: 1; font-weight: 600; text-decoration: none">${esc(productTitle(l.m))} · Qty ${l.qty}</a><span class="num">${money(l.unit * l.qty)}</span></div>`,
       )
       .join('');
-    root.querySelector('[data-order-total]')!.textContent = money(order.subtotal);
+    root.querySelector('[data-order-total]')!.textContent = money(order.total ?? order.subtotal);
+    if (order.total !== undefined) {
+      root.querySelector<HTMLElement>('[data-order-extra]')!.hidden = false;
+      root.querySelector('[data-order-subtotal]')!.textContent = money(order.subtotal);
+      root.querySelector('[data-order-shipping]')!.textContent =
+        order.delivery === 'pickup' ? 'Free (local pickup)' : order.shipping ? money(order.shipping) : 'Quoted by email';
+      root.querySelector('[data-order-tax]')!.textContent = money(order.tax ?? 0);
+    }
   }
 </script>

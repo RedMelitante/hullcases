@@ -1,4 +1,5 @@
-// Client-side cart (localStorage). Swap these functions for Medusa cart calls when the backend is connected.
+// Client-side cart (localStorage). With Medusa connected (src/scripts/medusa.ts) it becomes a Medusa cart at checkout,
+// and the order saved here is a copy of the Medusa order for the confirmation page.
 import { BY_MODEL, cents, money, productTitle, productUrl, type Product } from '../data/products';
 
 const KEY = 'hc-cart-v1';
@@ -27,6 +28,10 @@ export interface Order {
   delivery: 'ship' | 'pickup';
   lines: { m: string; qty: number; unit: number }[];
   subtotal: number;
+  /** Set for Medusa orders (cents): what was actually charged, incl. tax. */
+  tax?: number;
+  shipping?: number;
+  total?: number;
 }
 
 function read<T>(key: string, fallback: T): T {

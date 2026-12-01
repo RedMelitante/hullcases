@@ -64,39 +64,65 @@ Redirects: `/privacy`, `/terms`, the `-2` duplicate product URLs (`/product/d552
 (`/sitemap-index.xml`) and `robots.txt` exclude cart, checkout, order and account pages. Product pages carry
 `Product` + `BreadcrumbList` JSON-LD, blog posts `BlogPosting`, home and contact `Store`.
 
-## How commerce works today
+## How commerce works
 
-- **Cart** is client-side (`src/scripts/cart.ts`, `localStorage`): Quick add, product page quantity, cart drawer,
-  cart page and checkout summary all share it.
-- **Checkout** validates the contact/address form and sends the order (items, totals, contact, address, delivery
-  choice) to `PUBLIC_FORMS_ENDPOINT`, or by email if that's unset, then shows the confirmation page.
-  **Card payment is not processed.** The card inputs have no `name` and are never stored or sent. Before taking
-  real orders, replace the Payment fieldset in `src/pages/checkout/index.astro` with your payment provider's hosted
-  fields (Medusa payment session or Stripe Payment Element).
-- **Accounts** need customer auth from the commerce backend. Until then, sign in / create account lead to the order
-  list for orders placed in this browser.
-- To connect Medusa (as the handoff intends): swap the functions in `src/scripts/cart.ts` for Medusa Store API calls
-  and point checkout/account at Medusa. Region: United States, USD, country code `us`.
+The storefront runs in two modes:
 
-## Changes from the design (deliberate)
+| Mode | When | Cart | Checkout and accounts |
+| --- | --- | --- | --- |
+| **Medusa** | `PUBLIC_MEDUSA_BACKEND_URL` + `PUBLIC_MEDUSA_PUBLISHABLE_KEY` set at build time | Browser cart (`src/scripts/cart.ts`), turned into a Medusa cart at checkout | Real Medusa orders (`#HC<number>`), customer sign-in/registration and order history (`src/scripts/medusa.ts`) |
+| **Standalone** | env unset | Browser cart | Order sent to `PUBLIC_FORMS_ENDPOINT` or by email; account pages show orders placed in this browser |
 
-- Designer annotations aren't shown to customers: the "Supplier photo · replace" badge on product images, the
-  "URL: /…" line on policy pages, "Example order shown in the design" notes, and the Terms intro note about
-  truncated sections (and its "…" markers).
-- Cart badge, cart contents, order number and order history come from the real cart instead of the design's sample
-  data (2 items, Order #1001).
-- Checkout State list has all 50 states + DC (design showed 6). Custom-quote "Case model" lists all 21 models
-  (design showed 6). Shop sort drops "Newest" (no release-date data).
-- Home "See all FAQs" links to `/faq/` (the design predates the FAQ page and linked to Contact).
-- Social icons stay unlinked until Hull Cases has accounts (handoff note).
+- **Payment:** with Medusa, orders are placed as **pay by invoice** (Medusa's system payment provider): the checkout
+  shows no card fields, and the store emails the carrier rate and a payment link. To take cards at checkout, add
+  Stripe or PayPal keys to the backend (see below) and replace the Payment fieldset in `src/pages/checkout/index.astro`
+  with the provider's hosted fields.
+- **Delivery:** "Ship to my address" is placed at $0 and the UPS / FedEx / freight rate is quoted by email, as the site
+  promises; "Local pickup" (Mira Loma) is free. A carrier-rate provider (ShipStation, EasyPost, Shippo) can price it live.
+- **Tax:** California orders 8.75% (the Mira Loma rate), other states 0%, shipping not taxed.
+- **Prices** come from `src/data/catalog.json` on the site and from Medusa at checkout. The backend seed copies the same
+  file (`backend/apps/backend/src/data/catalog.json`); after launch, change prices in the Medusa admin **and** the
+  catalog file, or the site and checkout will disagree.
 
-## Open items from Hull Cases (from the handoff, section 03)
+## Backend (`backend/`)
 
-- Logo as SVG (PNG traced from the supplied image is used now).
-- Hi-res Hull photos and written OK for supplier images; product thumbnails are low-res supplier catalog shots.
-- **Real retail prices** (the live site shows the supplier's factory list; D6530 is $33.15 in one listing and
-  $55.20 in another). Prices live in `src/data/catalog.json`.
-- Full Terms of Service text (only each section's opening line is in the design), Terms governing-law state,
-  support@ vs info@ address. Privacy Policy and Disclaimer text to be reviewed.
-- Shipping details, warranty terms, business hours, social URLs, custom-service details, promos, real reviews,
-  blog article bodies/authors.
+Medusa v2 (the same setup as Photobooth City): a Turborepo workspace; the app is `backend/apps/backend`. Read
+`backend/AGENTS.md` before changing it.
+
+`src/migration-scripts/initial-data-seed.ts` runs once with `db:migrate` and creates the sales channel and publishable
+key (printed in the log), the United States region (USD), California tax, the Mira Loma warehouse, the two delivery
+options, the four categories and the 21 case models (SKU = model, stock not tracked).
+
+Order emails (`src/subscribers/order-placed.ts`): a confirmation to the customer and a "new order" alert to
+`ORDER_ALERT_EMAIL` (default info@hullcases.com), sent through Resend when `RESEND_API_KEY` is set; otherwise they are
+rendered to `<tmp>/hc-emails/` and logged.
+
+Run it locally (Node 22+, PostgreSQL 15+, Redis):
+
+```bash
+cd backend && npm install
+cp apps/backend/.env.template apps/backend/.env      # set DATABASE_URL, secrets
+cd apps/backend && npx medusa db:migrate               # migrations + seed (prints the publishable key)
+npx medusa user -e you@hullcases.com -p <password>     # admin login
+npx medusa develop                                      # API http://localhost:9000, admin http://localhost:9000/app
+```
+
+Then set the two `PUBLIC_MEDUSA_*` values in the site's `.env` and run `npm run dev`.
+
+## Deploying (Railway)
+
+Railway project **hullcases**: four services, Postgres, Redis, `backend` and `storefront`, both deployed from this repo.
+
+| Service | Root directory | Build | Pre-deploy | Start |
+| --- | --- | --- | --- | --- |
+| backend | `backend` | `cd apps/backend && npx medusa build` | `cd apps/backend/.medusa/server && npx medusa db:migrate && npx medusa exec ./src/scripts/enable-stripe.js` | `cd apps/backend/.medusa/server && npx medusa start` |
+| storefront | `/` | `npm run build` | none | `npm start` (`serve` with `public/serve.json`: the same 301s as `public/_redirects`) |
+
+Backend variables: `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `REDIS_URL=${{Redis.REDIS_URL}}`, `JWT_SECRET`,
+`COOKIE_SECRET`, `STORE_CORS` (storefront URL), `ADMIN_CORS` (backend URL), `AUTH_CORS` (both), `NODE_ENV=production`,
+`STOREFRONT_URL`, `MEDUSA_BACKEND_URL`; optional `RESEND_API_KEY`, `EMAIL_FROM`, `ORDER_ALERT_EMAIL`, and Stripe /
+PayPal keys (`backend/apps/backend/.env.template`). Storefront variables: `PUBLIC_MEDUSA_BACKEND_URL`,
+`PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NODE_VERSION=22`. The site is static, so redeploy the storefront after changing its
+variables.
+
+Cloudflare (`wrangler.jsonc`) still works for the standalone site: `backend/` isn't part of the Astro build.
