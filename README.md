@@ -73,10 +73,11 @@ The storefront runs in two modes:
 | **Medusa** | `PUBLIC_MEDUSA_BACKEND_URL` + `PUBLIC_MEDUSA_PUBLISHABLE_KEY` set at build time | Browser cart (`src/scripts/cart.ts`), turned into a Medusa cart at checkout | Real Medusa orders (`#HC<number>`), customer sign-in/registration and order history (`src/scripts/medusa.ts`) |
 | **Standalone** | env unset | Browser cart | Order sent to `PUBLIC_FORMS_ENDPOINT` or by email; account pages show orders placed in this browser |
 
-- **Payment:** with Medusa, orders are placed as **pay by invoice** (Medusa's system payment provider): the checkout
-  shows no card fields, and the store emails the carrier rate and a payment link. To take cards at checkout, add
-  Stripe or PayPal keys to the backend (see below) and replace the Payment fieldset in `src/pages/checkout/index.astro`
-  with the provider's hosted fields.
+- **Payment:** with Medusa, checkout asks the backend which providers the region has. With Braintree (the
+  `BRAINTREE_*` keys set on the backend, same setup as Photobooth City) it's two steps: details → "Continue to payment"
+  creates the Medusa cart and loads Braintree's Drop-in for the exact total (card fields in Braintree's iframes) →
+  "Pay" authorizes the card and places the order; capture it from the Medusa admin. Without Braintree, orders are
+  **pay by invoice** (Medusa's system provider, no card fields). A sandbox client token shows a test-card note.
 - **Delivery:** "Ship to my address" is placed at $0 and the UPS / FedEx / freight rate is quoted by email, as the site
   promises; "Local pickup" (Mira Loma) is free. A carrier-rate provider (ShipStation, EasyPost, Shippo) can price it live.
 - **Tax:** California orders 8.75% (the Mira Loma rate), other states 0%, shipping not taxed.

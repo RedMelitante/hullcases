@@ -114,9 +114,41 @@ export interface PlacedOrder {
 
 const PICKUP_ADDRESS = { address_1: '3827 Wacker Dr.', address_2: '', city: 'Mira Loma', province: 'us-ca', postal_code: '91752' };
 
-/** Creates the Medusa cart from the browser cart, sets address + delivery, and completes it into an order. */
-export async function placeOrder(input: CheckoutInput): Promise<PlacedOrder> {
-  const [region_id, ids] = await Promise.all([region(), variantIds()]);
+export const BRAINTREE_PROVIDER = 'pp_braintree_braintree';
+const INVOICE_PROVIDER = 'pp_system_default';
+
+let providers: Promise<string[]> | null = null;
+function regionProviders(): Promise<string[]> {
+  providers ??= region().then((region_id) =>
+    api<{ payment_providers: { id: string }[] }>(`/store/payment-providers?region_id=${encodeURIComponent(region_id)}`).then((d) =>
+      d.payment_providers.map((p) => p.id),
+    ),
+  );
+  return providers;
+}
+
+/**
+ * How checkout takes payment: "card" when the backend has Braintree (BRAINTREE_* keys set, see
+ * backend/apps/backend/src/scripts/enable-stripe.ts), otherwise "invoice" (Medusa's system provider).
+ */
+export async function paymentMode(): Promise<'card' | 'invoice'> {
+  const ids = await regionProviders();
+  return ids.includes(BRAINTREE_PROVIDER) ? 'card' : 'invoice';
+}
+
+export interface PreparedCheckout {
+  cartId: string;
+  paymentCollectionId: string;
+  provider: string;
+  /** Braintree Drop-in client token (card mode only) */
+  clientToken: string | null;
+  /** dollars, from Medusa */
+  totals: { subtotal: number; shipping: number; tax: number; total: number };
+}
+
+/** Creates the Medusa cart from the browser cart, sets address + delivery and opens a payment session. */
+export async function prepareCheckout(input: CheckoutInput): Promise<PreparedCheckout> {
+  const [region_id, ids, available] = await Promise.all([region(), variantIds(), regionProviders()]);
   const items = input.lines.map((l) => {
     const variant_id = ids[l.m];
     if (!variant_id) throw new MedusaError(`${l.m} isn't available to order online right now`, 400);
@@ -148,26 +180,109 @@ export async function placeOrder(input: CheckoutInput): Promise<PlacedOrder> {
     shipping_options.find((o) => o.type?.code === input.delivery) ??
     shipping_options.find((o) => (input.delivery === 'pickup' ? /pickup/i : /ship/i).test(o.name));
   if (!option) throw new MedusaError('That delivery option isn’t available for this address', 400);
-  await api(`/store/carts/${cart.id}/shipping-methods`, { body: { option_id: option.id } });
-
-  // Payment: the region's first provider. Until Stripe / PayPal keys are added in the backend this is Medusa's
-  // system provider, so the order is placed and payment is collected by invoice.
-  const { payment_providers } = await api<{ payment_providers: { id: string }[] }>(
-    `/store/payment-providers?region_id=${encodeURIComponent(region_id)}`,
+  const { cart: priced } = await api<{ cart: { item_subtotal: number; shipping_total: number; tax_total: number; total: number } }>(
+    `/store/carts/${cart.id}/shipping-methods`,
+    { body: { option_id: option.id } },
   );
-  const provider = payment_providers.find((p) => p.id === 'pp_system_default')?.id ?? payment_providers[0]?.id;
+
+  // Braintree when the backend has it; otherwise the system provider (pay by invoice).
+  const provider = available.includes(BRAINTREE_PROVIDER)
+    ? BRAINTREE_PROVIDER
+    : available.includes(INVOICE_PROVIDER)
+      ? INVOICE_PROVIDER
+      : available[0];
   if (!provider) throw new MedusaError('No payment method is set up', 500);
   const { payment_collection } = await api<{ payment_collection: { id: string } }>('/store/payment-collections', {
     body: { cart_id: cart.id },
   });
-  await api(`/store/payment-collections/${payment_collection.id}/payment-sessions`, { body: { provider_id: provider } });
+  const session = await api<{ payment_collection: { payment_sessions: { provider_id: string; data?: { client_token?: string } }[] } }>(
+    `/store/payment-collections/${payment_collection.id}/payment-sessions`,
+    { body: { provider_id: provider } },
+  );
+  const s = session.payment_collection.payment_sessions.find((x) => x.provider_id === provider);
 
+  return {
+    cartId: cart.id,
+    paymentCollectionId: payment_collection.id,
+    provider,
+    clientToken: s?.data?.client_token ?? null,
+    totals: {
+      subtotal: Number(priced.item_subtotal ?? 0),
+      shipping: Number(priced.shipping_total ?? 0),
+      tax: Number(priced.tax_total ?? 0),
+      total: Number(priced.total ?? 0),
+    },
+  };
+}
+
+/**
+ * Completes a prepared checkout into an order. Card mode passes the Drop-in's one-time nonce, which is handed to the
+ * backend by re-creating the Braintree session with it; completing the cart then authorizes the payment.
+ */
+export async function completeCheckout(prepared: PreparedCheckout, nonce?: string, deviceData?: string): Promise<PlacedOrder> {
+  if (prepared.provider === BRAINTREE_PROVIDER) {
+    if (!nonce) throw new MedusaError('Enter your card details', 400);
+    await api(`/store/payment-collections/${prepared.paymentCollectionId}/payment-sessions`, {
+      body: { provider_id: BRAINTREE_PROVIDER, data: { payment_method_nonce: nonce, ...(deviceData ? { device_data: deviceData } : {}) } },
+    });
+  }
   const done = await api<{ type: 'order' | 'cart'; order?: PlacedOrder; error?: { message?: string } }>(
-    `/store/carts/${cart.id}/complete`,
+    `/store/carts/${prepared.cartId}/complete`,
     { method: 'POST' },
   );
-  if (done.type !== 'order' || !done.order) throw new MedusaError(done.error?.message || 'The order couldn’t be completed', 400);
+  if (done.type !== 'order' || !done.order) {
+    const m = done.error?.message || '';
+    throw new MedusaError(/declin|denied|insufficient|authoriz/i.test(m) ? 'Your card was declined. Please check the details or try another card.' : m || 'The order couldn’t be completed', 400);
+  }
   return done.order;
+}
+
+/** Invoice mode in one step: prepare + complete. */
+export async function placeOrder(input: CheckoutInput): Promise<PlacedOrder> {
+  return completeCheckout(await prepareCheckout(input));
+}
+
+/* ---------- Braintree Drop-in ---------- */
+
+export interface DropinInstance {
+  requestPaymentMethod: () => Promise<{ nonce: string; type: string; details?: Record<string, unknown>; deviceData?: string }>;
+  clearSelectedPaymentMethod: () => void;
+  teardown: () => Promise<void>;
+}
+interface DropinNamespace {
+  create: (opts: Record<string, unknown>) => Promise<DropinInstance>;
+}
+
+const DROPIN_SRC = 'https://js.braintreegateway.com/web/dropin/1.44.1/js/dropin.min.js';
+let dropinSdk: Promise<DropinNamespace> | null = null;
+
+/** Braintree's hosted Drop-in (card fields live in Braintree iframes; card data never touches this site). */
+export function loadDropin(): Promise<DropinNamespace> {
+  dropinSdk ??= new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = DROPIN_SRC;
+    el.async = true;
+    el.onload = () => {
+      const ns = (window as unknown as { braintree?: { dropin?: DropinNamespace } }).braintree?.dropin;
+      if (ns) resolve(ns);
+      else reject(new Error('Braintree did not load'));
+    };
+    el.onerror = () => {
+      dropinSdk = null;
+      reject(new Error('Braintree could not load'));
+    };
+    document.head.appendChild(el);
+  });
+  return dropinSdk;
+}
+
+/** The client token says which Braintree environment it belongs to. */
+export function isSandboxToken(token: string): boolean {
+  try {
+    return JSON.parse(atob(token)).environment === 'sandbox';
+  } catch {
+    return false;
+  }
 }
 
 /* ---------- Customer accounts ---------- */
